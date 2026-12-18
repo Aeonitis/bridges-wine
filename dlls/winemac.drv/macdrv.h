@@ -264,6 +264,11 @@ extern struct macdrv_win_data *get_win_data(HWND hwnd);
 extern void release_win_data(struct macdrv_win_data *data);
 extern void init_win_context(void);
 extern WineWindow *macdrv_get_cocoa_window(HWND hwnd, bool require_on_screen);
+
+/* dxmt_hook.c (local change) */
+extern void dxmt_hook_window_pos_changed(HWND hwnd);
+extern void dxmt_hook_window_destroyed(HWND hwnd);
+extern bool dxmt_hook_is_dxmt_view(WineContentView *view);
 extern RGNDATA *get_region_data(HRGN hrgn, HDC hdc_lptodp);
 extern void activate_on_following_focus(void);
 

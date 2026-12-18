@@ -1273,6 +1273,8 @@ void macdrv_DestroyWindow(HWND hwnd)
 
     TRACE("%p\n", hwnd);
 
+    dxmt_hook_window_destroyed(hwnd);
+
     if (!(data = get_win_data(hwnd))) return;
 
     if (data->drag_event) NtSetEvent(data->drag_event, NULL);
@@ -1705,6 +1707,7 @@ void macdrv_WindowPosChanged(HWND hwnd, HWND insert_after, HWND owner_hint, UINT
 
 done:
     release_win_data(data);
+    dxmt_hook_window_pos_changed(hwnd);
 }
 
 
