@@ -352,6 +352,7 @@ static inline void init_thread_structure( struct thread *thread )
     thread->teb             = 0;
     thread->entry_point     = 0;
     thread->system_regs     = 0;
+    memset( thread->rosetta_dr, 0, sizeof(thread->rosetta_dr) );  /* new threads start with clear debug registers */
     thread->queue           = NULL;
     thread->wait            = NULL;
     thread->error           = 0;

@@ -69,6 +69,7 @@ struct thread
     struct list            mutex_list;    /* list of currently owned mutexes */
     struct list            d3dkmt_mutexes;/* list of currently owned d3dkmt mutexes */
     unsigned int           system_regs;   /* which system regs have been set */
+    unsigned long long     rosetta_dr[6]; /* emulated DR0-DR3, DR6, DR7 when running under Rosetta (mach.c) */
     struct msg_queue      *queue;         /* message queue */
     struct thread_wait    *wait;          /* current wait condition if sleeping */
     struct list            system_apc;    /* queue of system async procedure calls */

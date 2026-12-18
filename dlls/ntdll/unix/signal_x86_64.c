@@ -65,6 +65,7 @@
 #endif
 #ifdef __APPLE__
 # include <mach/mach.h>
+# include <sys/sysctl.h>
 /* _thread_set_tsd_base is private API for setting GSBASE, added in macOS 10.12.
  * It's a small thunk that sets %eax, zeroes %esi, and does the syscall (which clobbers
  * %rcx and %r11).
@@ -960,6 +961,29 @@ void *get_wow_context( CONTEXT *context )
 }
 
 
+#ifdef __APPLE__
+/***********************************************************************
+ *           warn_rosetta_debug_registers
+ *
+ * Under Rosetta the server records debug registers without passing them to the CPU
+ * (server/mach.c); say so once per process when a program enables any of them.
+ */
+static void warn_rosetta_debug_registers( const CONTEXT *context )
+{
+    static int translated = -1, warned;
+    int ret = 0;
+    size_t size = sizeof(ret);
+
+    if (!(context->Dr7 & 0xff) || warned) return;
+    if (translated == -1)
+        translated = !sysctlbyname( "sysctl.proc_translated", &ret, &size, NULL, 0 ) && ret == 1;
+    if (!translated) return;
+    warned = 1;
+    FIXME_(seh)( "Debug registers are recorded but never trigger under Rosetta\n" );
+}
+#endif
+
+
 /***********************************************************************
  *              NtSetContextThread  (NTDLL.@)
  *              ZwSetContextThread  (NTDLL.@)
@@ -1002,8 +1026,7 @@ NTSTATUS WINAPI NtSetContextThread( HANDLE handle, const CONTEXT *context )
     {
         ret = set_thread_context( handle, context, &self, IMAGE_FILE_MACHINE_AMD64 );
 #ifdef __APPLE__
-        if ((flags & CONTEXT_DEBUG_REGISTERS) && (ret == STATUS_UNSUCCESSFUL))
-            WARN_(seh)( "Setting debug registers is not supported under Rosetta\n" );
+        if ((flags & CONTEXT_DEBUG_REGISTERS) && !ret) warn_rosetta_debug_registers( context );
 #endif
         if (ret || !self) return ret;
         if (flags & CONTEXT_DEBUG_REGISTERS)
@@ -2574,6 +2597,22 @@ static void usr1_handler( int signal, siginfo_t *siginfo, void *_sigcontext )
             fixup_frame_fpu_state( frame, sigcontext );
         }
         NtGetContextThread( GetCurrentThread(), &context->c );
+        /* Add this thread's debug registers (the copy kept by NtSetContextThread), so that
+         * values another thread sets while this one is suspended come back from the server:
+         * context_from_server() only fills the parts the context asks for. Asking the server
+         * for them here instead would deadlock on the pending suspend context. */
+        if (amd64_thread_data( data ))
+        {
+            struct amd64_thread_data *amd64_data = amd64_thread_data( data );
+
+            context->c.ContextFlags |= CONTEXT_DEBUG_REGISTERS;
+            context->c.Dr0 = amd64_data->dr0;
+            context->c.Dr1 = amd64_data->dr1;
+            context->c.Dr2 = amd64_data->dr2;
+            context->c.Dr3 = amd64_data->dr3;
+            context->c.Dr6 = amd64_data->dr6;
+            context->c.Dr7 = amd64_data->dr7;
+        }
         if (xstate_extended_features)
         {
             if (user_shared_data->XState.CompactionEnabled)
@@ -2936,7 +2975,20 @@ void init_syscall_frame( LPTHREAD_START_ROUTINE entry, void *arg, TEB *teb )
         *(XSAVE_FORMAT *)wow_context->ExtendedRegisters = context.FltSave;
     }
 
-    if (data->suspend) wait_suspend( &context );
+    if (data->suspend)
+    {
+        wait_suspend( &context );
+        /* keep debug registers set while the thread was suspended before its first run */
+        if ((context.ContextFlags & CONTEXT_DEBUG_REGISTERS) == CONTEXT_DEBUG_REGISTERS)
+        {
+            thread_data->dr0 = context.Dr0;
+            thread_data->dr1 = context.Dr1;
+            thread_data->dr2 = context.Dr2;
+            thread_data->dr3 = context.Dr3;
+            thread_data->dr6 = context.Dr6;
+            thread_data->dr7 = context.Dr7;
+        }
+    }
 
     ctx = (CONTEXT *)((ULONG_PTR)context.Rsp & ~15) - 1;
     *ctx = context;

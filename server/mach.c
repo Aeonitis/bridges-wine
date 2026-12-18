@@ -308,8 +308,32 @@ void get_thread_context( struct thread *thread, struct context_data *context, un
 
     if (is_rosetta())
     {
-        /* getting debug registers of a translated process is not supported cross-process, return all zeroes */
+        /* Rosetta: return the values last stored by set_thread_context(), see there. */
+        const unsigned long long *rdr = thread->rosetta_dr;
+
         memset( &context->debug, 0, sizeof(context->debug) );
+        switch (context->machine)
+        {
+        case IMAGE_FILE_MACHINE_I386:
+            context->debug.i386_regs.dr0 = rdr[0];
+            context->debug.i386_regs.dr1 = rdr[1];
+            context->debug.i386_regs.dr2 = rdr[2];
+            context->debug.i386_regs.dr3 = rdr[3];
+            context->debug.i386_regs.dr6 = rdr[4];
+            context->debug.i386_regs.dr7 = rdr[5];
+            break;
+        case IMAGE_FILE_MACHINE_AMD64:
+            context->debug.x86_64_regs.dr0 = rdr[0];
+            context->debug.x86_64_regs.dr1 = rdr[1];
+            context->debug.x86_64_regs.dr2 = rdr[2];
+            context->debug.x86_64_regs.dr3 = rdr[3];
+            context->debug.x86_64_regs.dr6 = rdr[4];
+            context->debug.x86_64_regs.dr7 = rdr[5];
+            break;
+        default:
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
         context->flags |= SERVER_CTX_DEBUG_REGISTERS;
         return;
     }
@@ -395,9 +419,41 @@ void set_thread_context( struct thread *thread, const struct context_data *conte
     if (is_rosetta())
     {
         /* Setting debug registers of a translated process is not supported cross-process
-         * (and even in-process, setting debug registers never has the desired effect).
+         * (and even in-process, Rosetta aborts the process for data watchpoints and only
+         * partly honours execute breakpoints). Instead of failing, which makes
+         * NtSetContextThread drop the rest of the context and NtContinue fail, keep the
+         * values per thread and treat them as the hardware state:
+         *  - stored exactly as given (no masking, no global-to-local DR7 conversion, since
+         *    nothing reaches the CPU), for both AMD64 and i386 contexts;
+         *  - new threads start with all zeros (init_thread_structure), never inherited;
+         *  - get_thread_context() returns them;
+         *  - nothing ever fires and DR6 never changes by itself. ntdll prints a FIXME
+         *    ("recorded but never trigger") once per process when DR7 has enable bits.
          */
-        set_error( STATUS_UNSUCCESSFUL );
+        unsigned long long *rdr = thread->rosetta_dr;
+
+        switch (context->machine)
+        {
+        case IMAGE_FILE_MACHINE_I386:
+            rdr[0] = context->debug.i386_regs.dr0;
+            rdr[1] = context->debug.i386_regs.dr1;
+            rdr[2] = context->debug.i386_regs.dr2;
+            rdr[3] = context->debug.i386_regs.dr3;
+            rdr[4] = context->debug.i386_regs.dr6;
+            rdr[5] = context->debug.i386_regs.dr7;
+            break;
+        case IMAGE_FILE_MACHINE_AMD64:
+            rdr[0] = context->debug.x86_64_regs.dr0;
+            rdr[1] = context->debug.x86_64_regs.dr1;
+            rdr[2] = context->debug.x86_64_regs.dr2;
+            rdr[3] = context->debug.x86_64_regs.dr3;
+            rdr[4] = context->debug.x86_64_regs.dr6;
+            rdr[5] = context->debug.x86_64_regs.dr7;
+            break;
+        default:
+            set_error( STATUS_INVALID_PARAMETER );
+            return;
+        }
         return;
     }
 
