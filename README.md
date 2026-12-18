@@ -8,7 +8,7 @@ written with AI assistance (each commit says so), which WineHQ doesn't accept as
 so they stay here; the problems they fix are reported to WineHQ as bug reports where that makes
 sense (see below). When upstream fixes one, its patch is dropped here on the next rebase.
 
-## Reported to WineHQ
+## What I reported to WineHQ
 
 I submitted these problems to WineHQ's bug tracker, with the cause and the fix described in each
 report. (WineHQ doesn't accept AI-assisted code, so the reports describe the fix rather than
@@ -19,22 +19,19 @@ sending the patch.)
 | [iphlpapi: GetAdaptersAddresses without DNS servers](https://github.com/Aeonitis/bridges-wine/commit/b5356520c81) | `GetAdaptersAddresses(AF_INET)` failed when an adapter had no IPv4 DNS server (macOS keeps only three resolvers, and they may all be IPv6) | [61035](https://bugs.winehq.org/show_bug.cgi?id=61035) | Open; the patch stays here until it's fixed upstream |
 | ntdll: restore the TEB GS base when a signal handler redirects into the syscall dispatchers | Every direct system call faulted on macOS (Wine 10.5 and later) | [60973](https://bugs.winehq.org/show_bug.cgi?id=60973) | Fixed upstream in Wine 12.0-rc2 by [0224cbb3a9b](https://gitlab.winehq.org/wine/wine/-/commit/0224cbb3a9b), so the patch was dropped here |
 
-## Not reported yet
+## What I didn't yet report to WineHQ
 
-These fix problems I haven't submitted to WineHQ yet. Each may still be reported.
+These patches fix problems I haven't submitted to WineHQ. The first two may still be reported.
 
-| Patch | What it does | What could be reported |
+| Patch | What it does | Notes |
 |---|---|---|
 | [server: debug registers under Rosetta](https://github.com/Aeonitis/bridges-wine/commit/77a073d0477) | Keeps DR0–DR3, DR6 and DR7 per thread under Rosetta instead of refusing them, so the rest of the thread context isn't lost | A new bug: under Rosetta, setting debug registers makes `NtSetContextThread` drop the rest of the context and breaks exception continuation. See also bug [54367](https://bugs.winehq.org/show_bug.cgi?id=54367), where the refusal came from |
 | [ntdll: override the reported CPU topology](https://github.com/Aeonitis/bridges-wine/commit/d799f0f9fb9) | `WINE_CPU_TOPOLOGY` sets the CPU count Windows programs see, in the format Proton's Wine uses | An enhancement request: Wine has no setting for the CPU count programs see, and some programs stall when they see many CPUs |
+| [win32u: host Vulkan portability enumeration](https://github.com/Aeonitis/bridges-wine/commit/3fc97758077) | Lets Wine's Vulkan see MoltenVK as a portability driver on macOS | Not needed: it's already upstream as Dean M Greer's open merge request [!11538](https://gitlab.winehq.org/wine/wine/-/merge_requests/11538); this is a backport of it. |
+| [ntdll: Vulkan loader finds the bundle's ICD directory](https://github.com/Aeonitis/bridges-wine/commit/ea2cab62a4f) | Sets `VK_DRIVER_FILES` to `share/vulkan/icd.d` when no Vulkan driver variable is set | Probably not for upstream: it matters only for app bundles that ship MoltenVK's ICD in `share/vulkan/icd.d`. |
+| [winemac.drv: window hook for DXMT](https://github.com/Aeonitis/bridges-wine/commit/4ff6e877db2) | Exports the `macdrv_functions` table that [DXMT](https://github.com/3Shain/dxmt) uses to find a window's Metal view | Probably not for upstream: the struct DXMT reads is Wine-internal, so it's a matter for DXMT rather than a Wine bug. |
 
-## Not for upstream
-
-| Patch | What it does | Why it isn't reported |
-|---|---|---|
-| [win32u: host Vulkan portability enumeration](https://github.com/Aeonitis/bridges-wine/commit/3fc97758077) | Lets Wine's Vulkan see MoltenVK as a portability driver on macOS | Already upstream as Dean M Greer's open merge request [!11538](https://gitlab.winehq.org/wine/wine/-/merge_requests/11538); this is a backport of it |
-| [ntdll: Vulkan loader finds the bundle's ICD directory](https://github.com/Aeonitis/bridges-wine/commit/ea2cab62a4f) | Sets `VK_DRIVER_FILES` to `share/vulkan/icd.d` when no Vulkan driver variable is set | Packaging: it matters only for app bundles that ship MoltenVK this way |
-| [winemac.drv: window hook for DXMT](https://github.com/Aeonitis/bridges-wine/commit/4ff6e877db2) | Exports the `macdrv_functions` table that [DXMT](https://github.com/3Shain/dxmt) uses to find a window's Metal view | The struct DXMT reads is Wine-internal, so it's a matter for DXMT, not a Wine bug |
+The two Vulkan patches aren't needed by DXMT, which draws through Metal directly. They let Wine's own Vulkan reach MoltenVK, as Gcenx's macOS builds do, for programs and layers that use Vulkan.
 
 ## Branches
 
