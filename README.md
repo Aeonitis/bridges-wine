@@ -1,3 +1,44 @@
+# Bridges Wine
+
+Bridges Wine is [Wine](https://www.winehq.org) with a few patches for macOS that aren't
+in an official Wine release. It is not affiliated with or endorsed by WineHQ.
+
+The patches below sit on top of **Wine 12.0-rc2**. Each one lists its upstream status. Most were
+written with AI assistance (each commit says so), which WineHQ doesn't accept as contributions,
+so they stay here; the problems they fix are reported to WineHQ as bug reports where that makes
+sense. When upstream fixes one, its patch is dropped here on the next rebase.
+
+## Patches
+
+| Patch | What it does | Upstream status |
+|---|---|---|
+| [win32u: host Vulkan portability enumeration](https://github.com/Aeonitis/bridges-wine/commit/3fc97758077) | Lets Wine's Vulkan see MoltenVK as a portability driver on macOS | Backport of the open merge request [!11538](https://gitlab.winehq.org/wine/wine/-/merge_requests/11538) by Dean M Greer |
+| [ntdll: Vulkan loader finds the bundle's ICD directory](https://github.com/Aeonitis/bridges-wine/commit/ea2cab62a4f) | Sets `VK_DRIVER_FILES` to `share/vulkan/icd.d` when no Vulkan driver variable is set | Local change, not planned for upstream |
+| [server: debug registers under Rosetta](https://github.com/Aeonitis/bridges-wine/commit/77a073d0477) | Keeps DR0–DR3, DR6 and DR7 per thread under Rosetta instead of refusing them, so the rest of the thread context isn't lost | Local change, not filed; see also bug [54367](https://bugs.winehq.org/show_bug.cgi?id=54367) |
+| [winemac.drv: window hook for DXMT](https://github.com/Aeonitis/bridges-wine/commit/4ff6e877db2) | Exports the `macdrv_functions` table that [DXMT](https://github.com/3Shain/dxmt) uses to find a window's Metal view | Local change, not filed: the struct DXMT reads is Wine-internal |
+| [iphlpapi: GetAdaptersAddresses without DNS servers](https://github.com/Aeonitis/bridges-wine/commit/b5356520c81) | Doesn't fail `GetAdaptersAddresses(AF_INET)` when an adapter has no IPv4 DNS server (macOS keeps only three resolvers) | Reported as bug [61035](https://bugs.winehq.org/show_bug.cgi?id=61035) |
+| [ntdll: override the reported CPU topology](https://github.com/Aeonitis/bridges-wine/commit/d799f0f9fb9) | `WINE_CPU_TOPOLOGY` sets the CPU count Windows programs see, in the format Proton's Wine uses | Local change, not planned for upstream |
+
+### Dropped
+
+| Patch | Why |
+|---|---|
+| ntdll: restore the TEB GS base when a signal handler redirects into the syscall dispatchers | Reported as bug [60973](https://bugs.winehq.org/show_bug.cgi?id=60973) and fixed upstream in 12.0-rc2 ([0224cbb3a9b](https://gitlab.winehq.org/wine/wine/-/commit/0224cbb3a9b)) |
+
+## Branches
+
+- `main`: the official release below plus the patches above.
+- `dev`: work on the patches before it reaches `main`.
+- `wine/<version>`, such as `wine/12.0-rc2`: official Wine releases, unchanged, to diff against
+  (`git diff wine/12.0-rc2 main`).
+
+## Licence
+
+Wine and these patches are under the GNU LGPL 2.1 or later; see [LICENSE](LICENSE) and
+[COPYING.LIB](COPYING.LIB). Wine's own README follows.
+
+---
+
 ## INTRODUCTION
 
 Wine is a program which allows running Microsoft Windows programs
