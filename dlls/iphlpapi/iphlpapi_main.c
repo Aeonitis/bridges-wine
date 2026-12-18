@@ -1187,6 +1187,7 @@ static DWORD dns_info_alloc( IP_ADAPTER_ADDRESSES *aa, ULONG family, ULONG flags
         if (!(flags & GAA_FLAG_SKIP_DNS_SERVER))
         {
             servers = (DNS_ADDR_ARRAY *)buf;
+            size = sizeof(buf);
             for (attempt = 0; attempt < 5; attempt++)
             {
                 err = DnsQueryConfig( query, 0, name, NULL, servers, &size );
@@ -1199,7 +1200,9 @@ static DWORD dns_info_alloc( IP_ADAPTER_ADDRESSES *aa, ULONG family, ULONG flags
                     break;
                 }
             }
-            if (!err)
+            /* An adapter without DNS servers of this family is not an error. */
+            if (err == DNS_ERROR_NO_DNS_SERVERS) err = ERROR_SUCCESS;
+            else if (!err)
             {
                 next = &aa->FirstDnsServerAddress;
                 for (i = 0; i < servers->AddrCount; i++)
