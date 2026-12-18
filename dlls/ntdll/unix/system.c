@@ -320,6 +320,14 @@ static unsigned int logical_proc_info_ex_size, logical_proc_info_ex_alloc_size;
 static SYSTEM_NUMA_INFORMATION numa_info;
 static ULONG_PTR system_cpu_mask;
 
+/* LOCAL CHANGE (not for upstream): override of the reported CPU
+ * topology, macOS only. WINE_CPU_TOPOLOGY="N" or "N:h0,h1,...": report N logical CPUs, one
+ * core each. The host list is only validated; this build cannot pin threads on macOS.
+ * WINE_CPU_EFFICIENCY_CORES="i,j,...": logical CPUs reported with EfficiencyClass 0; all
+ * others then get EfficiencyClass 1. */
+static BOOL cpu_topology_override;
+static ULONG_PTR cpu_override_efficiency_mask;
+
 static pthread_mutex_t timezone_mutex = PTHREAD_MUTEX_INITIALIZER;
 
 static const char default_tzinfo_dir[] = "/usr/share/zoneinfo";
@@ -924,7 +932,9 @@ static BOOL logical_proc_info_ex_add_by_id( LOGICAL_PROCESSOR_RELATIONSHIP rel, 
         dataex->Processor.Flags = count_bits( mask ) > 1 ? LTP_PC_SMT : 0;
     else
         dataex->Processor.Flags = 0;
-    if (rel == RelationProcessorCore && id / 32 < performance_cores_capacity)
+    if (rel == RelationProcessorCore && cpu_override_efficiency_mask)
+        dataex->Processor.EfficiencyClass = !(mask & cpu_override_efficiency_mask);
+    else if (rel == RelationProcessorCore && id / 32 < performance_cores_capacity)
         dataex->Processor.EfficiencyClass = (performance_cores[id / 32] >> (id % 32)) & 1;
     else
         dataex->Processor.EfficiencyClass = 0;
@@ -1389,6 +1399,12 @@ static NTSTATUS create_logical_proc_info(void)
     if (sysctlbyname("hw.physicalcpu", &cores_no, &size, NULL, 0))
         cores_no = lcpu_no;
 
+    if (cpu_topology_override)
+    {
+        pkgs_no = 1;
+        cores_no = lcpu_no;
+    }
+
     TRACE("%u logical CPUs from %u physical cores across %u packages\n",
             lcpu_no, cores_no, pkgs_no);
 
@@ -1452,6 +1468,9 @@ static NTSTATUS create_logical_proc_info(void)
         cache_sharing[3] = cache_sharing[2];
         cache_sharing[2] = cache_sharing[1];
     }
+    if (cpu_topology_override)
+        for (i = 1; i < 5; i++)
+            if (cache_sharing[i] > lcpu_no) cache_sharing[i] = lcpu_no;
 
     for(p = 0; p < pkgs_no; ++p)
     {
@@ -1478,7 +1497,7 @@ static NTSTATUS create_logical_proc_info(void)
                 if(cache_ctrs[i] == 0 && cache[i].Size > 0)
                 {
                     mask = 0;
-                    for(k = 0; k < cache_sharing[i]; ++k)
+                    for(k = 0; k < cache_sharing[i] && j * lcpu_per_core + k < lcpu_no; ++k)
                         mask |= (ULONG_PTR)1 << (j * lcpu_per_core + k);
 
                     if (!logical_proc_info_add_cache( mask, &cache[i] ))
@@ -1752,6 +1771,52 @@ void get_random( void *buf, ULONG len )
 #endif
 }
 
+/* LOCAL EXPERIMENT (patch 0006): parse WINE_CPU_TOPOLOGY / WINE_CPU_EFFICIENCY_CORES. */
+static void init_cpu_topology_override(void)
+{
+    const char *str = getenv( "WINE_CPU_TOPOLOGY" ), *p;
+    unsigned long count, val, n = 0;
+    ULONG_PTR emask = 0;
+    char *end;
+
+    if (!str || !*str) return;
+    count = strtoul( str, &end, 10 );
+    if (end == str || !count || count > sizeof(ULONG_PTR) * 8) goto bad;
+    if (*end == ':')
+    {
+        for (p = end + 1; ; p = end + 1)
+        {
+            val = strtoul( p, &end, 10 );
+            if (end == p || val >= sizeof(ULONG_PTR) * 8) goto bad;
+            n++;
+            if (*end != ',') break;
+        }
+        if (n != count) goto bad;
+    }
+    if (*end) goto bad;
+
+    if ((p = getenv( "WINE_CPU_EFFICIENCY_CORES" )) && *p)
+    {
+        for (;; p = end + 1)
+        {
+            val = strtoul( p, &end, 10 );
+            if (end == p || val >= count) goto bad;
+            emask |= (ULONG_PTR)1 << val;
+            if (*end != ',') break;
+        }
+        if (*end) goto bad;
+    }
+
+    cpu_count = count;
+    cpu_override_efficiency_mask = emask;
+    cpu_topology_override = TRUE;
+    FIXME( "local experiment: reporting %lu CPUs (WINE_CPU_TOPOLOGY=%s), efficiency mask %#lx\n",
+           count, str, (unsigned long)emask );
+    return;
+bad:
+    FIXME( "ignoring invalid WINE_CPU_TOPOLOGY=%s / WINE_CPU_EFFICIENCY_CORES\n", str );
+}
+
 /******************************************************************
  *		init_cpu_info
  *
@@ -1774,6 +1839,9 @@ void init_cpu_info(void)
     else WARN("Failed to detect the number of processors.\n");
 #else
     FIXME("Detecting the number of processors is not supported.\n");
+#endif
+#ifdef __APPLE__
+    init_cpu_topology_override();
 #endif
     init_cpu_model();
     get_random( &process_cookie, sizeof(process_cookie) );
